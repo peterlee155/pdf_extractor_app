@@ -104,6 +104,64 @@
         document.body.removeChild(textArea);
     }
 
+    async function saveOrDownloadFile(filename, content, mimeType) {
+        // 1. Try Capacitor Native Filesystem + Share for Android App
+        if (window.Capacitor && window.Capacitor.isNativePlatform()) {
+            try {
+                const { Filesystem, Directory } = await import('@capacitor/filesystem');
+                const { Share } = await import('@capacitor/share');
+
+                const writeResult = await Filesystem.writeFile({
+                    path: filename,
+                    data: content,
+                    directory: Directory.Cache,
+                    encoding: 'utf8'
+                });
+
+                await Share.share({
+                    title: filename,
+                    text: 'Extracted PDF file',
+                    url: writeResult.uri,
+                    dialogTitle: 'Save or Share Extracted File'
+                });
+                return;
+            } catch (capErr) {
+                console.warn('Capacitor native export fallback triggered:', capErr);
+            }
+        }
+
+        // 2. Try Web Share API (Mobile Browsers / WebViews)
+        try {
+            const file = new File([content], filename, { type: mimeType });
+            if (navigator.canShare && navigator.canShare({ files: [file] })) {
+                await navigator.share({
+                    files: [file],
+                    title: filename
+                });
+                return;
+            }
+        } catch (shareErr) {
+            console.warn('Web Share API fallback triggered:', shareErr);
+        }
+
+        // 3. Fallback for Desktop Browsers (Blob & Data URI)
+        try {
+            const blob = new Blob([content], { type: mimeType });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = filename;
+            document.body.appendChild(a);
+            a.click();
+            setTimeout(() => {
+                document.body.removeChild(a);
+                URL.revokeObjectURL(url);
+            }, 1000);
+        } catch (err) {
+            console.error('Download error:', err);
+        }
+    }
+
     function formatBytes(bytes) {
         if (bytes === 0) return '0 Bytes';
         const k = 1024;
@@ -390,11 +448,8 @@
 
     downloadBtn.addEventListener('click', () => {
         if (!currentText) return;
-        const blob = new Blob([currentText], { type: 'text/plain;charset=utf-8' });
-        const a = document.createElement('a');
-        a.href = URL.createObjectURL(blob);
-        a.download = (fileName.textContent.replace('.pdf', '') || 'extracted') + '_text.txt';
-        a.click();
+        const fn = (fileName.textContent.replace('.pdf', '') || 'extracted') + '_text.txt';
+        saveOrDownloadFile(fn, currentText, 'text/plain;charset=utf-8');
     });
 
     jsonBtn.addEventListener('click', () => {
@@ -407,11 +462,8 @@
             metadata: currentMetadata,
             text: currentText
         };
-        const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
-        const a = document.createElement('a');
-        a.href = URL.createObjectURL(blob);
-        a.download = (fileName.textContent.replace('.pdf', '') || 'extracted') + '_data.json';
-        a.click();
+        const fn = (fileName.textContent.replace('.pdf', '') || 'extracted') + '_data.json';
+        saveOrDownloadFile(fn, JSON.stringify(payload, null, 2), 'application/json;charset=utf-8');
     });
 
     summarizeBtn.addEventListener('click', () => {
