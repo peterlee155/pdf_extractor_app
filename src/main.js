@@ -1,3 +1,7 @@
+import { Capacitor } from '@capacitor/core';
+import { Filesystem, Directory, Encoding } from '@capacitor/filesystem';
+import { Share } from '@capacitor/share';
+
 (function() {
     if (window.pdfjsLib) {
         window.pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
@@ -105,17 +109,14 @@
     }
 
     async function saveOrDownloadFile(filename, content, mimeType) {
-        // 1. Try Capacitor Native Filesystem + Share for Android App
-        if (window.Capacitor && window.Capacitor.isNativePlatform()) {
+        // 1. Try Capacitor Native Filesystem + Share for Android Native App
+        if (Capacitor.isNativePlatform()) {
             try {
-                const { Filesystem, Directory } = await import('@capacitor/filesystem');
-                const { Share } = await import('@capacitor/share');
-
                 const writeResult = await Filesystem.writeFile({
                     path: filename,
                     data: content,
                     directory: Directory.Cache,
-                    encoding: 'utf8'
+                    encoding: Encoding.UTF8
                 });
 
                 await Share.share({
@@ -126,7 +127,7 @@
                 });
                 return;
             } catch (capErr) {
-                console.warn('Capacitor native export fallback triggered:', capErr);
+                console.error('Capacitor Native Save Error:', capErr);
             }
         }
 
@@ -159,6 +160,8 @@
             }, 1000);
         } catch (err) {
             console.error('Download error:', err);
+            // Fallback: Copy to clipboard if download completely fails on locked WebViews
+            copyToClipboard(content, mimeType.includes('json') ? jsonBtn : downloadBtn);
         }
     }
 
